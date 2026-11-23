@@ -67,17 +67,19 @@
       </section>
       <section id="tuner" aria-labelledby="tuner-heading" hidden>
         <div class="tune-card">
-          <h2 id="tuner-heading">Tune your ukulele</h2>
-          <p class="tune-intro">Pluck one open string at a time. The tuner listens on this device.</p>
+          <h2 id="tuner-heading">Chromatic tuner</h2>
+          <p class="tune-intro">Play or sing one note at a time. The tuner listens on this device.</p>
           <div class="tune-display">
-            <div id="detected">—</div>
-            <div id="reading" role="status">Microphone off</div>
+            <div role="status" aria-atomic="true">
+              <div id="detected">—</div>
+              <div id="reading">Microphone off</div>
+            </div>
             <div class="meter" aria-hidden="true"><div class="target"></div><div id="needle" hidden></div></div>
             <div class="meter-labels"><span>Flat</span><span>In tune</span><span>Sharp</span></div>
           </div>
           <button id="mic" class="primary">Start microphone</button>
           <p class="feedback" id="mic-message" role="status"></p>
-          <div class="references"><h3>Reference tones</h3><p>Tap a string to hear standard high-G tuning.</p><div id="reference-buttons"></div></div>
+          <div class="references"><h3>Ukulele strings</h3><p>Tap a string to hear standard high-G tuning.</p><div id="reference-buttons"></div></div>
         </div>
       </section>
       <p class="feedback" id="message" role="status"></p>

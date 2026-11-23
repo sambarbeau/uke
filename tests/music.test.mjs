@@ -4,7 +4,7 @@ import { readSong, strings, frequency } from '../public/music.js';
 import { readStrumSong, shapes, chordNotes } from '../public/chords.js';
 import { songs } from '../public/songs.js';
 import { lyricTiming } from '../public/lyric-timing.js';
-import { detectPitch, tuningReading } from '../public/pitch.js';
+import { detectPitch, tunerFrameSize, tuningReading } from '../public/pitch.js';
 
 test('every bar, syllable, pitch and fingering in the songbook stays in sync', () => {
   assert.equal(new Set(songs.map(s => s.id)).size, songs.length);
@@ -35,16 +35,49 @@ test('tuner detects each open string with flat and sharp offsets and strong harm
         return .16*Math.sin(phase) + .26*Math.sin(2*phase) + .07*Math.sin(3*phase);
       });
       const found = tuningReading(detectPitch(frame,rate));
-      assert.equal(found.name,s.name); assert.ok(Math.abs(found.cents-cents)<2);
+      assert.equal(found.name,s.name+'4'); assert.ok(Math.abs(found.cents-cents)<2);
     }
   }
 });
-test('tuner ignores silence, noise and pitches outside the target neighborhood', () => {
+test('chromatic tuning names accidentals, octaves and the nearest semitone', () => {
+  for (const [midi, name, alternate] of [[34,'A♯1','B♭1'],[54,'F♯3','G♭3'],[55,'G3',''],[69,'A4',''],[72,'C5','']]) {
+    for (const cents of [-49,0,49]) {
+      const reading = tuningReading(frequency(midi + cents / 100));
+      assert.equal(reading.name,name);
+      assert.equal(reading.alternate,alternate);
+      assert.ok(Math.abs(reading.cents - cents) < .001);
+    }
+  }
+  const crossed = tuningReading(frequency(71.51));
+  assert.equal(crossed.name,'C5');
+  assert.ok(Math.abs(crossed.cents + 49) < .001);
+  for (const invalid of [null,0,-1,NaN,Infinity]) assert.equal(tuningReading(invalid),null);
+});
+
+test('microphone frames resolve every semitone from C0 to B8 including detuned notes with strong overtones', () => {
+  for (const rate of [44100,48000,96000]) {
+    const size = tunerFrameSize(rate);
+    assert.ok(size <= 32768 && Number.isInteger(Math.log2(size)));
+    for (let midi = 12; midi <= 119; midi++) {
+      const cents = [-31,0,27][midi % 3], hz = frequency(midi + cents / 100);
+      const frame = Float32Array.from({length:size}, (_,i) => {
+        const phase = 2 * Math.PI * i * hz / rate + .36;
+        const second = hz * 2 < rate * .45 ? .25 * Math.sin(2 * phase + .4) : 0;
+        const third = hz * 3 < rate * .45 ? .06 * Math.sin(3 * phase - .6) : 0;
+        return .02 + Math.exp(-1.6 * i / rate) * (.15 * Math.sin(phase) + second + third);
+      });
+      const actual = detectPitch(frame,rate);
+      assert.ok(Math.abs(1200 * Math.log2(actual / hz)) < 3, 'MIDI '+midi+' at '+rate+' Hz');
+    }
+  }
+});
+
+test('tuner ignores silence, constant input and noise', () => {
   let seed = 55;
   const noise = Float32Array.from({length:2048}, () => { seed = (1664525*seed + 1013904223) >>> 0; return (seed/2**32-.5)*.4; });
   assert.equal(detectPitch(new Float32Array(2048),48000),null);
   assert.equal(detectPitch(noise,48000),null);
-  assert.equal(tuningReading(196),null);
+  assert.equal(detectPitch(new Float32Array(tunerFrameSize(48000)).fill(.2),48000),null);
 });
 
 test('Cielito Lindo preserves the pickup, sections and sustained chorus notes', () => {
