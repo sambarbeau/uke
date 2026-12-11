@@ -93,12 +93,12 @@ test('Cielito Lindo preserves the pickup, sections and sustained chorus notes', 
 });
 test('each printed strum arrangement is playable from its first measure to its last', () => {
   const charts = songs.filter(song => song.pattern);
-  assert.deepEqual(charts.map(s => s.id), ['lava','cant-help-falling-in-love','yesterday']);
+  assert.deepEqual(charts.map(s => s.id), ['lava','cant-help-falling-in-love','yesterday','jingle-bell-rock']);
   for (const raw of charts) {
     const song = readStrumSong(raw);
     assert.equal(song.pattern.strokes.length,song.pattern.counts.length);
     assert.equal(song.beats,song.bars.length * song.pattern.beats);
-    assert.deepEqual(song.chords,[...new Set(song.events.map(e => e.chord))]);
+    assert.deepEqual(song.chords,[...new Set(song.events.filter(e => e.chord).map(e => e.chord))]);
     assert.equal(song.sections[0].first,0);
     assert.equal(song.sections.at(-1).last,song.bars.length-1);
     for (const [i,section] of song.sections.entries()) {
@@ -109,18 +109,23 @@ test('each printed strum arrangement is playable from its first measure to its l
     for (const [i,e] of song.events.entries()) {
       assert.equal(e.index,i); assert.equal(e.afterTie,i+1);
       assert.ok(e.soundEnd > e.beat);
-      assert.ok(['D','U','-'].includes(e.stroke));
-      assert.match(shapes[e.chord][0],/^\d{4}$/);
+      if (e.frets) assert.equal(e.notes.length,e.frets.length);
+      else {
+        assert.ok(['D','U','-'].includes(e.stroke));
+        assert.match(shapes[e.chord][0],/^\d{4}$/);
+      }
       if (Number.isFinite(e.nextChange)) assert.notEqual(song.events[e.nextChange].chord,e.chord);
     }
     const final = song.bars.at(-1);
     assert.equal(final.filter(e => e.chord === final.at(-1).chord && e.stroke !== '-').length,1);
-    assert.match(song.sheet.pdf,/^https:.*\.pdf$/);
+    if (song.sheet) assert.match(song.sheet.pdf,/^https:.*\.pdf$/);
+    else assert.ok(raw.parts.every(p => p.tab || p.phrases));
   }
 });
 test('voicings sound in GCEA order, reversed on an upstroke', () => {
   const tones = {C:[0,4,7],G7:[7,11,2,5],F:[5,9,0],Em:[4,7,11],Am:[9,0,4],G:[7,11,2],
-    Dm:[2,5,9],B7:[11,3,6,9],A7:[9,1,4,7],Bb:[10,2,5],Em7:[4,7,11,2],Gm:[7,10,2],C7:[0,4,7,10]};
+    Dm:[2,5,9],B7:[11,3,6,9],A7:[9,1,4,7],Bb:[10,2,5],Em7:[4,7,11,2],Gm:[7,10,2],C7:[0,4,7,10],
+    Cmaj7:[0,4,7,11],C6:[0,4,7,9],D:[2,6,9],D7:[2,6,9,0],'G+':[7,11,3],Fm:[5,8,0],A:[9,1,4]};
   for (const [name,expected] of Object.entries(tones)) {
     const down = chordNotes(name,'D');
     assert.deepEqual(new Set(down.map(m => m % 12)),new Set(expected));
@@ -145,9 +150,9 @@ test('Lava counts its silent upstroke and Elvis counts six subdivisions in two p
   assert.deepEqual(love.bars[bridge.last].map(e => e.stroke),['D','-','-','D','-','-']);
 });
 
-test('the four-song library maps each lyric line to its timed chord attacks', () => {
-  assert.deepEqual(songs.map(s=>s.id),['cielito-lindo','lava','cant-help-falling-in-love','yesterday']);
-  for (const raw of songs.filter(s=>s.pattern)) {
+test('recording-based sheets map each lyric line to its timed chord attacks', () => {
+  assert.deepEqual(Object.keys(lyricTiming).sort(),songs.filter(s=>s.sheet).map(s=>s.id).sort());
+  for (const raw of songs.filter(s=>s.sheet)) {
     const timing = lyricTiming[raw.id], song = readStrumSong(raw);
     let nextWord = 0;
     assert.equal(timing.sections.length,song.sections.length);
@@ -166,4 +171,28 @@ test('the four-song library maps each lyric line to its timed chord attacks', ()
     });
     assert.equal(nextWord,timing.wordCount);
   }
+});
+
+test('Jingle Bell Rock aligns picked grips, printed phrases, and one-stroke holds', () => {
+  const song = readStrumSong(songs.find(s => s.id === 'jingle-bell-rock'));
+  const intro = song.events.filter(e => e.frets);
+  assert.deepEqual(intro.map(e => e.frets.join('/')),
+    ['7/8','7/8','7/8','7/7','7/7','7/7','7/8','10/8','3/3','5/5','5/5','5/5','3/3','0/0','2/3/3']);
+  assert.deepEqual(intro.at(-1).notes,[71,67,63]);
+  assert.deepEqual(intro.filter(e => e.slide).map(e => e.slide),['up','down']);
+  assert.equal(intro.at(-1).soundEnd,12);
+  assert.deepEqual(song.bars.slice(3,5).flat().filter(e=>e.change).map(e=>shapes[e.chord][0]),['0003','0002','0000','0002']);
+  for (const chord of song.chords) assert.ok(song.chordTips[chord]);
+  for (const [i,section] of song.sections.entries()) {
+    const part = song.parts[i];
+    if (!part.phrases) continue;
+    assert.equal(part.phrases.length,part.lines.length);
+    part.lines.forEach((start,j) => {
+      const end = part.lines[j+1] ?? section.last-section.first+1;
+      const changes = song.bars.slice(section.first+start,section.first+end).flat().filter(e=>e.change);
+      assert.equal(changes.length,part.phrases[j].length-1);
+    });
+  }
+  const chorus = song.sections.find(p => p.label === 'Chorus');
+  assert.deepEqual(song.bars.slice(chorus.last-1,chorus.last+1).map(b=>b.map(e=>e.stroke).join('')),['D---','D---']);
 });

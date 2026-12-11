@@ -69,7 +69,12 @@ export function makeStrumSheet(audition, seek) {
     const [frets,fingers] = shapes[name];
     const strings = [...frets].map((f,i) => 'GCEA'[i] + ' ' + (f === '0' ? 'open' : 'fret ' + f + ', finger ' + fingers[i]));
     b.setAttribute('aria-label','Hear ' + name + ' chord. ' + strings.join(', '));
-    b.append(diagram(name)); b.onclick = () => audition(name); chordButtons.set(name,b);
+    b.append(diagram(name));
+    b.onclick = () => {
+      if (song.chordTips) $('chord-help').textContent = name + ' · ' + frets + ' (G C E A). ' + song.chordTips[name];
+      audition(name);
+    };
+    chordButtons.set(name,b);
     return b;
   }
   async function lyrics() {
@@ -103,14 +108,15 @@ export function makeStrumSheet(audition, seek) {
     });
     $('pattern').replaceChildren(...patternCells);
     $('chord-shapes').replaceChildren(...s.chords.map(makeShape));
-    lyrics();
+    $('chord-help').hidden = !s.chordGuide;
+    $('chord-help').textContent = s.chordGuide ?? '';
+    if (lyricTiming[s.id]) lyrics();
   }
-  function makeLine(events, mapping) {
+  function makeLine(events, text, offsets) {
     const row = el('div',''); row.className = 'chart-line';
-    const text = words && mapping ? words.slice(mapping[0],mapping[1]).join(' ') : '';
     const changes = events.filter(e => e.change), segments = [];
     for (const [i,event] of changes.entries()) {
-      const offset = text ? mapping[2][i] : null;
+      const offset = text ? offsets[i] : null;
       const prev = segments.at(-1);
       if (prev && prev.event.chord === event.chord && (offset == null || offset === prev.offset)) continue;
       segments.push({event,offset:offset ?? 0});
@@ -127,10 +133,11 @@ export function makeStrumSheet(audition, seek) {
       cell.dataset.event = event.index;
       const phrase = text.slice(offset,next?.offset ?? text.length);
       const name = el('strong',event.chord);
+      if (event.ring) name.append(el('small',' ↓'));
       const endBeat = next?.event.beat ?? events.at(-1).beat + events.at(-1).beats;
       const bars = (endBeat - event.beat) / song.pattern.beats;
       if (!phrase && Number.isInteger(bars) && bars > 1) name.append(el('small',' ×' + bars));
-      cell.title = 'Bar ' + (event.bar+1) + ' · ' + event.chord;
+      cell.title = 'Bar ' + (event.bar+1) + ' · ' + event.chord + (event.ring ? ' · one downstroke' : '');
       cell.setAttribute('aria-label',cell.title + (phrase ? ', ' + phrase : ''));
       cell.append(name);
       if (phrase) cell.append(el('span',phrase));
@@ -142,6 +149,34 @@ export function makeStrumSheet(audition, seek) {
     }
     return row;
   }
+  function makeTab(part) {
+    const tab = el('div',''); tab.className = 'picked-tab';
+    for (const bar of song.bars.slice(part.first,part.last + 1)) {
+      const measure = el('div',''); measure.className = 'tab-measure';
+      measure.setAttribute('role','group'); measure.setAttribute('aria-label','Bar ' + (bar[0].bar + 1));
+      const labels = el('div',''); labels.className = 'pick-labels';
+      labels.setAttribute('aria-hidden','true');
+      for (const string of 'AECG') labels.append(el('span',string));
+      measure.append(labels);
+      for (const event of bar) {
+        const button = el('button','');
+        button.className = 'chart-cell tab-pick'; button.type = 'button'; button.tabIndex = -1;
+        button.dataset.event = event.index;
+        const grip = event.frets.map((f,i) => 'AECG'[i] + (f ? ' fret ' + f : ' open')).join(', ');
+        button.setAttribute('aria-label', 'Bar ' + (event.bar + 1) + ', pick ' + grip + (event.slide ? ', slide ' + event.slide : ''));
+        if (event.slide) button.dataset.slide = event.slide === 'up' ? '↗' : '↘';
+        for (let i = 0; i < 4; i++) {
+          const string = el('span',''); string.className = 'pick-string';
+          if (event.frets[i] != null) string.append(el('b',event.frets[i]));
+          button.append(string);
+        }
+        cellsByEvent[event.index] = button;
+        measure.append(button);
+      }
+      tab.append(measure);
+    }
+    return tab;
+  }
   function draw() {
     if (!song) return;
     const sections = [], timing = lyricTiming[song.id];
@@ -149,10 +184,24 @@ export function makeStrumSheet(audition, seek) {
     song.sections.forEach((part,i) => {
       if (part.last < firstBar || part.first > lastBar) return;
       const section = el('section',''); section.className = 'chart-section'; section.append(el('h3',part.label));
-      const starts = song.parts[i].lines ?? [0];
+      const source = song.parts[i];
+      if (source.tab) {
+        section.append(makeTab(part),el('p',source.tip));
+        sections.push(section); return;
+      }
+      const starts = source.lines ?? [0];
       starts.forEach((start,j) => {
         const begin = part.first + start, end = starts[j+1] == null ? part.last+1 : part.first+starts[j+1];
-        section.append(makeLine(song.bars.slice(begin,end).flat(),timing.sections[i][j]));
+        const phrases = source.phrases?.[j], mapping = timing?.sections[i][j];
+        let text = '', offsets = [];
+        if (phrases) {
+          text = phrases[0];
+          for (const phrase of phrases.slice(1)) { offsets.push(text.length); text += phrase; }
+        } else if (words && mapping) {
+          text = words.slice(mapping[0],mapping[1]).join(' ');
+          offsets = mapping[2];
+        }
+        section.append(makeLine(song.bars.slice(begin,end).flat(),text,offsets));
       });
       sections.push(section);
     });
@@ -161,12 +210,14 @@ export function makeStrumSheet(audition, seek) {
   }
   function range(first,last) { firstBar = first; lastBar = last; draw(); }
   function mark(event, follow = false) {
-    if (lastEvent) {
+    if (lastEvent?.chord) {
       patternCells[lastEvent.phase].classList.remove('current');
       chordButtons.get(lastEvent.chord).classList.remove('current');
     }
-    patternCells[event.phase].classList.add('current');
-    chordButtons.get(event.chord).classList.add('current');
+    if (event.chord) {
+      if (!(event.ring && event.stroke === '-')) patternCells[event.phase].classList.add('current');
+      chordButtons.get(event.chord).classList.add('current');
+    }
     const next = cellsByEvent[event.index];
     if (next && next !== selectedCell) {
       const previousRow = selectedCell?.parentElement;

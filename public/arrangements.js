@@ -1,3 +1,5 @@
+import { jingleBellRock } from './jingle-bell-rock.js';
+
 // One entry between bars is one measure. Equally spaced chord names split a bar;
 // name:beats gives an explicit length in playback pulses. ! rings once, * uses
 // just the main pulses. A 6/8 measure has two dotted-quarter pulses.
@@ -65,4 +67,5 @@ export const strummedSongs = [
       {label:'Verse 4', music:yesterdayVerse, lines:[0,1,3,5]}, {label:'Hummed ending', music:'Dm G | Bb F!'},
     ],
   },
+  jingleBellRock,
 ];

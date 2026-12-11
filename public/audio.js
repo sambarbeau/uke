@@ -14,10 +14,11 @@ export async function audioContext() {
   return context;
 }
 
-export function pluck(midi, when, duration, volume = 1) {
+export function pluck(midi, when, duration, volume = 1, slideFrom) {
   const osc = context.createOscillator(), gain = context.createGain(), filter = context.createBiquadFilter();
   const hz = frequency(midi), length = Math.min(2.5, duration * .98);
-  osc.frequency.value = hz;
+  osc.frequency.setValueAtTime(slideFrom == null ? hz : frequency(slideFrom), when);
+  if (slideFrom != null) osc.frequency.exponentialRampToValueAtTime(hz, when + Math.min(.09, length / 2));
   osc.setPeriodicWave(wave);
   filter.type = 'lowpass';
   filter.frequency.setValueAtTime(Math.min(hz * 9, 7200), when);

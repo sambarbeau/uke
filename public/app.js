@@ -10,7 +10,7 @@ import { makeStrumSheet } from './strum-sheet.js';
 const $ = id => document.getElementById(id);
 const library = songs.map(s => s.pattern ? readStrumSong(s) : readSong(s));
 const tuner = makeTuner(), showSavedSheet = savedSheetLink($('saved-sheet'));
-const strums = makeStrumSheet(hearChord, seekChord);
+const strums = makeStrumSheet(hearChord, seekChartEvent);
 let song, bpm, firstBar, lastBar, startBeat, endBeat, cursor, selected;
 let loop = false, playing = false, generation = 0, clock, origin, frame, tick, scheduleIndex, cycleStart;
 
@@ -95,10 +95,22 @@ async function hearChord(name) {
     if (current === generation) soundChord(name,'D',ctx.currentTime,1.2,.47);
   } catch { if (current === generation) $('message').textContent = 'Chord audio is unavailable.'; }
 }
-function seekChord(index) {
+function soundPick(event, when, length) {
+  for (const midi of event.notes) {
+    const from = event.slide === 'up' ? midi - 2 : event.slide === 'down' ? midi + 2 : undefined;
+    pluck(midi, when, length, .65, from);
+  }
+}
+async function seekChartEvent(index) {
   const resume = playing, event = song.events[index];
   stop(false); cursor = event.beat; setNote(event);
-  if (resume) play(); else hearChord(event.chord);
+  if (resume) return play();
+  if (!event.frets) return hearChord(event.chord);
+  const current = generation;
+  try {
+    const ctx = await audioContext();
+    if (current === generation) soundPick(event,ctx.currentTime,.8);
+  } catch { if (current === generation) $('message').textContent = 'Tab audio is unavailable.'; }
 }
 function schedule() {
   const horizon = clock.currentTime + .16, seconds = 60 / bpm;
@@ -115,6 +127,7 @@ function schedule() {
     const length = cycleStart + (Math.min(event.soundEnd,endBeat) - startBeat) * seconds - onset;
     if (length > .015) {
       if (!song.pattern) pluck(event.midi, onset, length);
+      else if (event.frets) soundPick(event,onset,length);
       else if (event.stroke !== '-') soundChord(event.chord,event.stroke,onset,length,event.accent ? .65 : .29);
     }
     scheduleIndex = event.afterTie;
@@ -174,7 +187,8 @@ function loadSong(id) {
   }
   if (strummed) {
     strums.load(song);
-    $('credits').replaceChildren(sourceLink(song.sheet.publisher,song.sheet.site),' · ',sourceLink('Lyrics via LRCLIB','https://lrclib.net/'));
+    if (song.sheet) $('credits').replaceChildren(sourceLink(song.sheet.publisher,song.sheet.site),' · ',sourceLink('Lyrics via LRCLIB','https://lrclib.net/'));
+    else $('credits').replaceChildren();
   } else {
     markFret = drawFingerboard($('fingerboard'),song);
     $('credits').replaceChildren(sourceLink('Rock Class 101 lesson',song.reference.url));
